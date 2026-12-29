@@ -4,6 +4,7 @@ import {
   Activity,
   AlertCircle,
   Check,
+  Copy,
   RotateCcw,
   Sparkles,
   WandSparkles,
@@ -167,6 +168,8 @@ function App() {
   const [activePage, setActivePage] = useState('detect')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
+  const [copiedText, setCopiedText] = useState('')
+  const [copyError, setCopyError] = useState('')
   const [backendStatus, setBackendStatus] = useState('checking')
   const [backendMessage, setBackendMessage] = useState('')
   const [healthCheckCount, setHealthCheckCount] = useState(0)
@@ -251,6 +254,25 @@ function App() {
     setResult(null)
     setDetectorResult(null)
     setError('')
+    setCopiedText('')
+    setCopyError('')
+  }
+
+  async function copyResult(label, value) {
+    setCopyError('')
+    if (!navigator.clipboard?.writeText) {
+      setCopiedText('')
+      setCopyError('Clipboard access is unavailable in this browser.')
+      return
+    }
+
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedText(label)
+    } catch {
+      setCopiedText('')
+      setCopyError('Could not copy text. Check browser clipboard permissions and try again.')
+    }
   }
 
   const analysis = result?.analysis
@@ -329,6 +351,8 @@ function App() {
               setResult(null)
               setDetectorResult(null)
               setError('')
+              setCopiedText('')
+              setCopyError('')
             }}
           />
 
@@ -365,15 +389,28 @@ function App() {
             </div>
 
             <div className="comparison-grid">
-              <article className="text-result original-result">
-                <div className="result-card-heading"><h3>Original text</h3><span>{countWords(text)} words</span></div>
-                <p className="result-text">{text}</p>
-              </article>
               <article className="text-result transformed-result">
-                <div className="result-card-heading"><h3>Transformed text</h3><span>{countWords(result.transformedText)} words</span></div>
+                <div className="result-card-heading">
+                  <div className="result-card-title"><h3>Transformed text</h3><span>{countWords(result.transformedText)} words</span></div>
+                  <button type="button" className="copy-button" onClick={() => copyResult('transformed', result.transformedText)}>
+                    {copiedText === 'transformed' ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedText === 'transformed' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
                 <p className="result-text">{result.transformedText}</p>
               </article>
+              <article className="text-result original-result">
+                <div className="result-card-heading">
+                  <div className="result-card-title"><h3>Original text</h3><span>{countWords(text)} words</span></div>
+                  <button type="button" className="copy-button" onClick={() => copyResult('original', text)}>
+                    {copiedText === 'original' ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedText === 'original' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <p className="result-text">{text}</p>
+              </article>
             </div>
+            {copyError && <p className="error-message copy-error" role="alert"><AlertCircle size={16} /> {copyError}</p>}
 
             {analysis.transformationCount === 0 && (
               <p className="no-change-note">The local paraphrase model did not produce an alternative that passed its similarity and key-detail checks. The original wording is shown unchanged; review it manually or try a longer passage.</p>

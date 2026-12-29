@@ -1,7 +1,9 @@
 import unittest
 from types import SimpleNamespace
 
-from detector import detect_text
+import torch
+
+from detector import _document_token_chunks, detect_text
 from humanizer import (
     HashMap,
     MaxPriorityQueue,
@@ -130,6 +132,70 @@ class DetectorTests(unittest.TestCase):
             segment["label"] == "uncertain" and segment["aiProbability"] is None
             for segment in result["segments"]
         ))
+
+    def test_overall_score_uses_the_full_passage_not_sentence_average(self):
+        class FakeTokenizer:
+            def __call__(self, texts, **_kwargs):
+                return {"texts": texts}
+
+            def encode(self, text, add_special_tokens=False):
+                return list(range(len(text.split())))
+
+            def num_special_tokens_to_add(self, pair=False):
+                return 2
+
+            def build_inputs_with_special_tokens(self, token_ids):
+                return [0, *token_ids, 2]
+
+            def pad(self, features, **_kwargs):
+                return {"input_ids": [feature["input_ids"] for feature in features]}
+
+        class FakeModel:
+            config = SimpleNamespace(id2label={0: "AI", 1: "Human"})
+
+            def __call__(self, texts=None, input_ids=None):
+                if texts is not None:
+                    scores = [
+                        0.2 if "curious student" in text else 0.8
+                        for text in texts
+                    ]
+                else:
+                    scores = [0.9] * len(input_ids)
+                logits = torch.tensor([
+                    [score, 1 - score] for score in scores
+                ]).log()
+                return SimpleNamespace(logits=logits)
+
+        text = (
+            "A curious student carefully reads every chapter before submitting the report. "
+            "The professor reviews each response and provides detailed feedback afterward."
+        )
+        result = detect_text(text, self.nlp, (FakeTokenizer(), FakeModel()))
+
+        self.assertEqual(result["analysis"]["meanAiProbability"], 0.9)
+        self.assertEqual(
+            [segment["aiProbability"] for segment in result["segments"]],
+            [0.2, 0.8],
+        )
+
+    def test_long_document_is_split_into_overlapping_model_windows(self):
+        class FakeTokenizer:
+            def encode(self, text, add_special_tokens=False):
+                return list(range(len(text.split())))
+
+            def num_special_tokens_to_add(self, pair=False):
+                return 2
+
+            def build_inputs_with_special_tokens(self, token_ids):
+                return [0, *token_ids, 2]
+
+        text = " ".join(["word"] * 600)
+        chunks, weights = _document_token_chunks(FakeTokenizer(), text)
+
+        self.assertEqual(len(chunks), 2)
+        self.assertEqual([len(chunk) for chunk in chunks], [512, 156])
+        self.assertEqual(weights, [510, 90])
+        self.assertEqual(sum(weights), 600)
 
 
 if __name__ == "__main__":

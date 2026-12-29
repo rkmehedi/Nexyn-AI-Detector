@@ -11,7 +11,7 @@ from transformers import (
 
 
 PARAPHRASER_MODEL_ID = "humarin/chatgpt_paraphraser_on_T5_base"
-DETECTOR_MODEL_ID = "openai-community/roberta-base-openai-detector"
+DETECTOR_MODEL_ID = "fakespot-ai/roberta-base-ai-text-detection-v1"
 
 _MODEL_LOCK = Lock()
 _MODELS: dict[str, tuple[Any, Any]] = {}
