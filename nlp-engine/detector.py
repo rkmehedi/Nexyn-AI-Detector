@@ -11,7 +11,6 @@ MIN_DETECTION_WORDS = 6
 AI_LIKE_THRESHOLD = 0.65
 HUMAN_LIKE_THRESHOLD = 0.35
 MAX_MODEL_TOKENS = 512
-MODEL_TOKEN_OVERLAP = 64
 
 
 def _label_indices(model: Any) -> tuple[int, int]:
@@ -46,28 +45,6 @@ def _clean_detector_text(text: str) -> str:
     text = re.sub(r"(?m)^\s*>\s*", "", text)
     text = re.sub(r"(?m)^\s*(?:[-*+]|\d+\.)\s+", "", text)
     return " ".join(unescape(text).split())
-
-
-def _document_token_chunks(tokenizer: Any, text: str) -> tuple[list[list[int]], list[int]]:
-    token_ids = tokenizer.encode(text, add_special_tokens=False)
-    if not token_ids:
-        return [], []
-
-    chunk_size = MAX_MODEL_TOKENS - tokenizer.num_special_tokens_to_add(pair=False)
-    overlap = min(MODEL_TOKEN_OVERLAP, chunk_size - 1)
-    step = chunk_size - overlap
-    chunks = []
-    weights = []
-    start = 0
-    while start < len(token_ids):
-        end = min(start + chunk_size, len(token_ids))
-        chunk = token_ids[start:end]
-        chunks.append(tokenizer.build_inputs_with_special_tokens(chunk))
-        weights.append(len(chunk) if not weights else len(chunk) - overlap)
-        if end == len(token_ids):
-            break
-        start += step
-    return chunks, weights
 
 
 def detect_text(text: str, nlp: Any, detector: tuple[Any, Any]) -> dict[str, Any]:
@@ -105,28 +82,6 @@ def detect_text(text: str, nlp: Any, detector: tuple[Any, Any]) -> dict[str, Any
                 batch_probabilities = torch.softmax(logits, dim=-1)[:, ai_index]
             probabilities.extend(float(probability) for probability in batch_probabilities)
 
-    document_probability = None
-    if eligible:
-        detector_text = _clean_detector_text(normalized) or normalized
-        token_chunks, chunk_weights = _document_token_chunks(tokenizer, detector_text)
-        chunk_probabilities = []
-        for batch_start in range(0, len(token_chunks), 8):
-            batch = token_chunks[batch_start:batch_start + 8]
-            encoded = tokenizer.pad(
-                [{"input_ids": chunk} for chunk in batch],
-                padding=True,
-                return_tensors="pt",
-            )
-            with torch.inference_mode():
-                logits = model(**encoded).logits
-                batch_probabilities = torch.softmax(logits, dim=-1)[:, ai_index]
-            chunk_probabilities.extend(float(probability) for probability in batch_probabilities)
-        if chunk_probabilities:
-            document_probability = sum(
-                probability * weight
-                for probability, weight in zip(chunk_probabilities, chunk_weights)
-            ) / sum(chunk_weights)
-
     probability_by_span = {
         (sentence.start_char, sentence.end_char): probability
         for sentence, probability in zip(eligible, probabilities)
@@ -153,8 +108,18 @@ def detect_text(text: str, nlp: Any, detector: tuple[Any, Any]) -> dict[str, Any
             "aiProbability": round(probability, 4) if probability is not None else None,
         })
 
-    if document_probability is not None:
-        mean_probability = round(document_probability, 4)
+    if probabilities:
+        weights = [
+            max(1, sum(token.is_alpha for token in sentence))
+            for sentence in eligible
+        ]
+        mean_probability = round(
+            sum(
+                probability * weight
+                for probability, weight in zip(probabilities, weights)
+            ) / sum(weights),
+            4,
+        )
         if mean_probability >= AI_LIKE_THRESHOLD:
             overall_label = "more-ai-like-signals"
         elif mean_probability <= HUMAN_LIKE_THRESHOLD:
