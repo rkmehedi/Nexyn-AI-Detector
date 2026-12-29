@@ -97,6 +97,56 @@ function Metric({ label, value, note }) {
   )
 }
 
+function DetectionScore({ analysis }) {
+  const score = analysis.meanAiProbability === null
+    ? null
+    : Math.round(analysis.meanAiProbability * 100)
+  const signalLabel = analysis.overallLabel === 'more-ai-like-signals'
+    ? 'More AI-like signals'
+    : analysis.overallLabel === 'more-human-like-signals'
+      ? 'More human-like signals'
+      : analysis.overallLabel === 'mixed-signals'
+        ? 'Mixed signals'
+        : 'Not enough text'
+  const scoreTone = score === null
+    ? 'unavailable'
+    : analysis.overallLabel === 'more-ai-like-signals'
+      ? 'ai-like'
+      : analysis.overallLabel === 'more-human-like-signals'
+        ? 'human-like'
+        : 'uncertain'
+
+  return (
+    <section className="detection-score-card" aria-label="AI text detection score">
+      <div className="detection-score-copy">
+        <p className="project-kicker">OVERALL MODEL SIGNAL</p>
+        <h3>{signalLabel}</h3>
+        <p>{score === null
+          ? 'Add longer sentences to receive a score.'
+          : `${analysis.analyzedSentenceCount} sentences analyzed`}</p>
+      </div>
+      <div className={`score-gauge ${scoreTone}`} role="img" aria-label={
+        score === null ? 'AI-like model score unavailable' : `AI-like model score ${score}%`
+      }>
+        <svg viewBox="0 0 220 130" aria-hidden="true">
+          <path className="score-gauge-track" d="M 20 110 A 90 90 0 0 1 200 110" pathLength="100" />
+          <path
+            className="score-gauge-fill"
+            d="M 20 110 A 90 90 0 0 1 200 110"
+            pathLength="100"
+            strokeDasharray="100"
+            strokeDashoffset={score === null ? 100 : 100 - score}
+          />
+        </svg>
+        <div className="score-gauge-value">
+          <strong>{score === null ? '—' : `${score}%`}</strong>
+          <span>AI-like signal</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function ResultList({ title, items, emptyMessage, renderItem }) {
   return (
     <section className="result-panel">
@@ -114,7 +164,7 @@ function App() {
   const [text, setText] = useState('')
   const [result, setResult] = useState(null)
   const [detectorResult, setDetectorResult] = useState(null)
-  const [activePage, setActivePage] = useState('humanize')
+  const [activePage, setActivePage] = useState('detect')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [backendStatus, setBackendStatus] = useState('checking')
@@ -229,7 +279,7 @@ function App() {
 
       <main className="main-content mx-auto">
         <section className="page-intro">
-          <p className="project-kicker">CSE · NLP + DATA STRUCTURES &amp; ALGORITHMS</p>
+          <p className="project-kicker">DATA STRUCTURES &amp; ALGORITHMS PROJECT BY RAJESH SIR</p>
           <h1>Make your writing <span>clearer.</span></h1>
           <p className="intro-copy">
             Analyze repeated patterns, try sentence-level local paraphrases, and review every edit.
@@ -239,19 +289,19 @@ function App() {
         <nav className="mode-tabs" aria-label="Text tools">
           <button
             type="button"
-            className={activePage === 'humanize' ? 'active' : ''}
-            aria-current={activePage === 'humanize' ? 'page' : undefined}
-            onClick={() => { setActivePage('humanize'); setError('') }}
-          >
-            Humanize text
-          </button>
-          <button
-            type="button"
             className={activePage === 'detect' ? 'active' : ''}
             aria-current={activePage === 'detect' ? 'page' : undefined}
             onClick={() => { setActivePage('detect'); setError('') }}
           >
             AI text detection
+          </button>
+          <button
+            type="button"
+            className={activePage === 'humanize' ? 'active' : ''}
+            aria-current={activePage === 'humanize' ? 'page' : undefined}
+            onClick={() => { setActivePage('humanize'); setError('') }}
+          >
+            Humanize text
           </button>
         </nav>
 
@@ -288,7 +338,6 @@ function App() {
           </div>
 
           <div className="submit-row">
-            <p>Text stays on this computer. No paid API or database is used.</p>
             <button type="button" className="humanize-button" onClick={activePage === 'humanize' ? humanizeText : detectText} disabled={!text.trim() || isLoading}>
               {isLoading ? <span className="spinner" aria-hidden="true" /> : <WandSparkles size={17} />}
               {isLoading ? 'Processing text…' : activePage === 'humanize' ? 'Humanize Text' : 'Check for AI patterns'}
@@ -413,15 +462,9 @@ function App() {
                 <p className="project-kicker">LOCAL MODEL ANALYSIS</p>
                 <h2>AI text pattern results</h2>
               </div>
-              {detectorResult.analysis.meanAiProbability !== null && (
-                <span className={`result-count detector-summary ${detectorResult.analysis.overallLabel}`}>
-                  {detectorResult.analysis.overallLabel === 'more-ai-like-signals' ? 'More AI-like signals'
-                    : detectorResult.analysis.overallLabel === 'more-human-like-signals' ? 'More human-like signals'
-                      : 'Mixed model signals'}
-                  {' · '}{Math.round(detectorResult.analysis.meanAiProbability * 100)}%
-                </span>
-              )}
             </div>
+
+            <DetectionScore analysis={detectorResult.analysis} />
 
             <article className="detector-output">
               <div className="result-card-heading">
@@ -450,25 +493,16 @@ function App() {
                 <Metric label="Sentences" value={detectorResult.analysis.sentenceCount} />
                 <Metric label="Analyzed" value={detectorResult.analysis.analyzedSentenceCount} note="At least 6 words per sentence" />
                 <Metric label="Short / skipped" value={detectorResult.analysis.skippedShortSentenceCount} />
-                <Metric
-                  label="Mean AI-like score"
-                  value={detectorResult.analysis.meanAiProbability === null
-                    ? 'N/A'
-                    : `${Math.round(detectorResult.analysis.meanAiProbability * 100)}%`}
-                  note="Uncalibrated model output"
-                />
               </div>
-              <p className="method-note detector-warning">
-                This free local classifier was trained on GPT-2-era text, not every current AI model. Its score is an uncalibrated research signal—not proof of authorship—and can falsely flag human writing or miss AI writing. Short sentences are left unclassified. Do not use it to accuse, grade, or make decisions about a person.
-              </p>
             </section>
           </section>
         )}
       </main>
 
       <footer className="site-footer">
-        <span>MEHEDI&apos;s Text Humanization System</span>
-        <span>Local NLP models · No database · No paid APIs</span>
+        <span className="footer-copyright">© 2026 astermehedi</span>
+        <span className="footer-mark" role="img" aria-label="M logo">M</span>
+        <span className="footer-creator">Created by : <a href="https://astermehedi.netlify.app">MD MEHEDI HASSAH</a></span>
       </footer>
     </div>
   )
