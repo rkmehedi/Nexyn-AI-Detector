@@ -46,8 +46,7 @@ class NlpRequestHandler(BaseHTTPRequestHandler):
     def _send_health(self, include_body: bool) -> None:
         self._send_json(200, {
             "status": "ok",
-            "engine": "spaCy + NLTK",
-            "model": os.environ.get("SPACY_MODEL", MODEL_NAME),
+            "service": "NLP Engine",
         }, include_body=include_body)
 
     def do_GET(self) -> None:

@@ -111,9 +111,10 @@ class ServiceStartupTests(unittest.TestCase):
         service.NLP = None
         status, payload = self._request("GET", "/health")
         self.assertEqual(status, 200)
-        self.assertEqual(payload["status"], "ok")
-        self.assertEqual(payload["engine"], "spaCy + NLTK")
-        self.assertIn("model", payload)
+        self.assertEqual(payload, {
+            "status": "ok",
+            "service": "NLP Engine",
+        })
         self.assertIsNone(service.NLP)
 
     def test_root_and_head_are_health_routes(self):

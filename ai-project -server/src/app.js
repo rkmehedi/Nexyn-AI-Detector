@@ -146,7 +146,7 @@ export function createApp({
     }
     if (request.method === 'OPTIONS') {
       if (allowedOrigins.size && origin && allowedOrigins.has(origin)) {
-        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        response.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
         response.setHeader('Access-Control-Allow-Headers', 'Content-Type')
         response.setHeader('Access-Control-Max-Age', '600')
       }
@@ -156,6 +156,14 @@ export function createApp({
     next()
   })
   app.use(express.json({ limit: '64kb' }))
+
+  app.get('/health', (_request, response) => {
+    response.status(200).json({ status: 'ok', service: 'NLP Engine' })
+  })
+
+  app.head('/health', (_request, response) => {
+    response.status(200).end()
+  })
 
   app.get('/api/health', async (_request, response) => {
     let engine = null

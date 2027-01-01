@@ -71,22 +71,22 @@ async function withApi(callback, options = {}) {
 test('CORS allows only the configured Netlify origin and answers preflight requests', async () => {
   await withApi(async (baseUrl) => {
     const healthResponse = await fetch(`${baseUrl}/api/health`, {
-      headers: { Origin: 'https://nexyn.netlify.app' },
+      headers: { Origin: 'https://mehediths.netlify.app' },
     })
     assert.equal(healthResponse.status, 200)
-    assert.equal(healthResponse.headers.get('access-control-allow-origin'), 'https://nexyn.netlify.app')
+    assert.equal(healthResponse.headers.get('access-control-allow-origin'), 'https://mehediths.netlify.app')
     assert.match(healthResponse.headers.get('vary'), /Origin/)
 
     const preflightResponse = await fetch(`${baseUrl}/api/humanize`, {
       method: 'OPTIONS',
       headers: {
-        Origin: 'https://nexyn.netlify.app',
+        Origin: 'https://mehediths.netlify.app',
         'Access-Control-Request-Method': 'POST',
         'Access-Control-Request-Headers': 'content-type',
       },
     })
     assert.equal(preflightResponse.status, 204)
-    assert.equal(preflightResponse.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS')
+    assert.equal(preflightResponse.headers.get('access-control-allow-methods'), 'GET, HEAD, POST, OPTIONS')
     assert.equal(preflightResponse.headers.get('access-control-allow-headers'), 'Content-Type')
 
     const disallowedResponse = await fetch(`${baseUrl}/api/health`, {
@@ -94,7 +94,22 @@ test('CORS allows only the configured Netlify origin and answers preflight reque
     })
     assert.equal(disallowedResponse.status, 403)
     assert.equal(disallowedResponse.headers.get('access-control-allow-origin'), null)
-  }, { corsOrigin: 'https://nexyn.netlify.app' })
+  }, { corsOrigin: 'https://mehediths.netlify.app' })
+})
+
+test('public health route supports GET and HEAD without probing the NLP engine', async () => {
+  await withApi(async (baseUrl) => {
+    const getResponse = await fetch(`${baseUrl}/health`)
+    assert.equal(getResponse.status, 200)
+    assert.deepEqual(await getResponse.json(), {
+      status: 'ok',
+      service: 'NLP Engine',
+    })
+
+    const headResponse = await fetch(`${baseUrl}/health`, { method: 'HEAD' })
+    assert.equal(headResponse.status, 200)
+    assert.equal(await headResponse.text(), '')
+  })
 })
 
 test('unset CORS configuration preserves local Vite proxy requests', async () => {
