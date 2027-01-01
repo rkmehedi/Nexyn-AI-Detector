@@ -56,24 +56,29 @@ Remote rewriting does not include the local spaCy/DSA analysis. If the remote AP
 
 ## Render API and Netlify frontend deployment
 
-The root [`netlify.toml`](./netlify.toml) configures Netlify to use `ai-client` as its base directory, run `npm run build`, and publish `dist`. In Netlify, set `VITE_API_URL` to the Render Express service's public origin, for example `https://your-api.onrender.com` (no `/api` suffix and no trailing slash). Vite reads this value at build time. When it is empty, local requests remain relative and the existing Vite `/api` proxy continues to target `127.0.0.1:3001`.
+The root [`netlify.toml`](./netlify.toml) configures Netlify to use `ai-client` as its base directory, run `npm run build`, publish `dist`, and set `VITE_API_URL=https://nexyn-ai-detector-server.onrender.com`. Vite reads this value at build time; the local `ai-client/.env.example` stays empty so local requests continue through the existing Vite `/api` proxy to `127.0.0.1:3001`.
 
 Create two Render web services from this repository, in the same region:
 
 | Service | Root directory | Build command | Start command |
 | --- | --- | --- | --- |
 | Express API | `ai-project -server` | `npm ci` | `npm start` |
-| Python NLP | `nlp-engine` | `python -m pip install -r requirements.txt && python -m spacy download en_core_web_md && python download_models.py` | `python service.py` |
+| Python NLP (full local models) | `nlp-engine` | `python -m pip install -r requirements.txt && python -m spacy download en_core_web_md && python download_models.py` | `python service.py` |
+| Python NLP (Render Free option) | `nlp-engine` | `python -m pip install -r requirements-lightweight.txt && python -m spacy download en_core_web_sm` | `python service.py` |
 
 Render environment variables:
 
-- **Express:** `HOST=0.0.0.0`, `CORS_ORIGIN=https://your-site.netlify.app`, `NLP_ENGINE_URL=https://your-nlp.onrender.com/process`, `GEMINI_API_KEY` (secret; optional if you do not want Gemini fallback), and optionally `GEMINI_MODEL=gemini-3.5-flash-lite`. Render supplies `PORT`.
-- **Python NLP:** `NLP_HOST=0.0.0.0`. Render supplies `PORT`; leave `NLP_PORT` unset. Set `NLP_ENGINE_URL` to the Python service's `/process` URL shown in Render. The `/detect` URL is derived by Express.
-- **Netlify:** `VITE_API_URL=https://your-api.onrender.com`. The URL is public configuration, not a secret.
+- **Express:** `HOST=0.0.0.0`, `CORS_ORIGIN=https://nexyn.netlify.app`, `NLP_ENGINE_URL=https://your-nlp.onrender.com/process`, `GEMINI_API_KEY` (secret; optional if you do not want Gemini fallback), and optionally `GEMINI_MODEL=gemini-3.5-flash-lite`. Render supplies `PORT`.
+- **Python NLP:** set `NLP_HOST=0.0.0.0`. Render supplies `PORT`; leave `NLP_PORT` unset. The full configuration is the default. For the Render Free option, also set `NLP_MODE=lightweight` and `SPACY_MODEL=en_core_web_sm`. Set `NLP_ENGINE_URL` to the Python service's `/process` URL shown in Render. The `/detect` URL is derived by Express.
+- **Netlify:** `VITE_API_URL=https://nexyn-ai-detector-server.onrender.com`. The URL is public configuration, not a secret.
 
 `CORS_ORIGIN` accepts one or more comma-separated exact origins (no paths or wildcards), so a custom Netlify domain can be added explicitly. The Express API handles JSON preflight requests without enabling credentials. For local development, leave `CORS_ORIGIN` blank; same-origin Vite proxy requests continue to work. `HOST` and `NLP_HOST` default to loopback locally and only bind publicly when configured.
 
-Deployment limitations: the Python build downloads roughly 1.3 GB of model files and loads CPU transformer models at startup, so Render's free disk/RAM limits and cold starts may prevent the local NLP service from deploying or responding reliably. Render Free web services cannot receive private-network requests; if both services use the Free plan, `NLP_ENGINE_URL` must use the Python service's public URL. The Python endpoints do not have authentication, and CORS is not authentication; anyone can call a public Python URL directly. This setup adds no login or paid service, so do not expose sensitive text or rely on CORS to prevent direct API use. Render free services may also sleep and have cold starts.
+The Python HTTP listener starts before spaCy or transformer models are loaded. Requests are handled one at a time, and only the most recently used transformer model remains in the in-memory cache. The full requirements pin the official CPU-only PyTorch wheel; model files remain in the Hugging Face disk cache. Render's filesystem is ephemeral unless a persistent disk is configured; set `HF_HOME` to a mounted disk path if persistent model caching is available.
+
+Deployment limitations: the full local models cannot fit in Render Free's 512 MiB RAM. The T5 paraphraser's cached weights are about 850 MiB by themselves; the RoBERTa detector's weights are about 476 MiB before Python, spaCy, PyTorch, and inference memory. The full configuration remains the default for local use and needs a larger Render instance. The optional Free-plan configuration does not load PyTorch or Transformers: it uses spaCy `en_core_web_sm` and keeps rule-based humanization, NLP preprocessing, and DSA analysis, but disables local T5 paraphrasing and local RoBERTa detection. The small spaCy model has no static word vectors, so semantic similarity is reported as unavailable. This lightweight profile has not been verified against Render's Linux 512 MiB limit; monitor its actual memory use before relying on it.
+
+Render Free web services cannot receive private-network requests; if both services use the Free plan, `NLP_ENGINE_URL` must use the Python service's public URL. The Python endpoints do not have authentication, and CORS is not authentication; anyone can call a public Python URL directly. This setup adds no login or paid service, so do not expose sensitive text or rely on CORS to prevent direct API use. Render free services may also sleep and have cold starts.
 
 ## Tests
 
@@ -95,7 +100,7 @@ npm run build
 
 ## NLP and DSA implementation
 
-- spaCy `en_core_web_md`: sentence segmentation, POS/dependency parsing, lemmas, and averaged-vector cosine similarity.
+- spaCy `en_core_web_md` in full/local mode: sentence segmentation, POS/dependency parsing, lemmas, and averaged-vector cosine similarity. The optional lightweight deployment uses `en_core_web_sm` and has no static word vectors.
 - NLTK Treebank tokenizer: independent word tokenization used for counts, readability, and edit-distance tokens. No NLTK data download is required.
 - Custom Python `HashMap`: repeated word and phrase frequencies.
 - Custom `Trie`: repeated 2–4 token phrase indexing.

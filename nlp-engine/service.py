@@ -1,16 +1,29 @@
 import json
 import os
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Lock
+from typing import Any
 
-from detector import detect_text
-from humanizer import MAX_TEXT_LENGTH, load_nlp, process_text
-from local_models import load_detector, load_paraphraser
+from settings import MAX_TEXT_LENGTH, MODEL_NAME
 
 
 HOST = os.environ.get("NLP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NLP_PORT", os.environ.get("PORT", "5002")))
-NLP = load_nlp()
+NLP_MODE = os.environ.get("NLP_MODE", "full").strip().lower()
+NLP: Any | None = None
+_NLP_LOCK = Lock()
+
+
+def _get_nlp() -> Any:
+    global NLP
+    if NLP is None:
+        with _NLP_LOCK:
+            if NLP is None:
+                from humanizer import load_nlp
+
+                NLP = load_nlp()
+    return NLP
 
 
 class NlpRequestHandler(BaseHTTPRequestHandler):
@@ -31,7 +44,7 @@ class NlpRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, {
             "status": "ok",
             "engine": "spaCy + NLTK",
-            "model": os.environ.get("SPACY_MODEL", "en_core_web_md"),
+            "model": os.environ.get("SPACY_MODEL", MODEL_NAME),
         })
 
     def do_POST(self) -> None:
@@ -65,18 +78,35 @@ class NlpRequestHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if NLP_MODE == "lightweight" and self.path == "/detect":
+            self._send_json(503, {
+                "error": "AI-text detection is disabled in NLP_MODE=lightweight."
+            })
+            return
+
         try:
             if self.path == "/detect":
+                from detector import detect_text
+                from local_models import load_detector
+
                 result = detect_text(
                     payload["text"],
-                    NLP,
+                    _get_nlp(),
                     load_detector(),
                 )
             else:
+                from humanizer import process_text
+
+                nlp = _get_nlp()
+                paraphraser = None
+                if NLP_MODE == "full":
+                    from local_models import load_paraphraser
+
+                    paraphraser = load_paraphraser()
                 result = process_text(
                     payload["text"],
-                    NLP,
-                    load_paraphraser(),
+                    nlp,
+                    paraphraser,
                 )
         except ValueError as error:
             self._send_json(400, {"error": str(error)})
@@ -92,8 +122,13 @@ class NlpRequestHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = ThreadingHTTPServer((HOST, PORT), NlpRequestHandler)
-    print(f"NLP engine listening on http://{HOST}:{PORT}")
+    if NLP_MODE not in {"full", "lightweight"}:
+        raise RuntimeError("NLP_MODE must be either 'full' or 'lightweight'.")
+    server = HTTPServer((HOST, PORT), NlpRequestHandler)
+    print(
+        f"NLP engine listening on http://{HOST}:{PORT} (mode={NLP_MODE})",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

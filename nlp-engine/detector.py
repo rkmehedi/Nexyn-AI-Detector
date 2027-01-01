@@ -2,8 +2,6 @@ import re
 from html import unescape
 from typing import Any
 
-import torch
-
 from humanizer import MAX_TEXT_LENGTH, normalize_text
 
 
@@ -65,6 +63,8 @@ def detect_text(text: str, nlp: Any, detector: tuple[Any, Any]) -> dict[str, Any
     ]
     probabilities: list[float] = []
     if eligible:
+        import torch
+
         for batch_start in range(0, len(eligible), 8):
             batch = eligible[batch_start:batch_start + 8]
             encoded = tokenizer(

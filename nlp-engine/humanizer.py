@@ -5,13 +5,11 @@ from dataclasses import dataclass
 import os
 from typing import Any
 
-import spacy
-import torch
 from nltk.tokenize import TreebankWordTokenizer
 
+from settings import MAX_TEXT_LENGTH, MODEL_NAME
 
-MODEL_NAME = "en_core_web_md"
-MAX_TEXT_LENGTH = 15000
+
 MIN_PARAPHRASE_WORDS = 5
 MIN_PARAPHRASE_SIMILARITY = 0.72
 PARAPHRASES_PER_SENTENCE = 5
@@ -374,6 +372,8 @@ def _generate_paraphrases(
     sentences: list[str],
     paraphraser: tuple[Any, Any],
 ) -> list[list[str]]:
+    import torch
+
     tokenizer, model = paraphraser
     paraphrase_groups: list[list[str]] = []
     batch_size = 4
@@ -703,6 +703,8 @@ def process_text(
 
 
 def load_nlp(model_name: str | None = None) -> Any:
+    import spacy
+
     model_name = model_name or os.environ.get("SPACY_MODEL", MODEL_NAME)
     try:
         return spacy.load(model_name)
