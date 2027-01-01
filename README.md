@@ -54,7 +54,26 @@ OpenAI and the old generic `AI_API_*` endpoint are not used. OpenAI API usage is
 
 Remote rewriting does not include the local spaCy/DSA analysis. If the remote API is used for AI-text detection, its result is explicitly shown as an unvalidated language-model estimate with no calibrated probability score; it is not equivalent to the local RoBERTa detector.
 
-For a Render deployment with separate services, bind the Node service to Render's network interface by setting `HOST=0.0.0.0`. If the Python NLP engine is a separate web service, set `NLP_HOST=0.0.0.0` and configure `NLP_ENGINE_URL` in the Node service to the Python service's `/process` URL. Local defaults remain loopback-only.
+## Render API and Netlify frontend deployment
+
+The root [`netlify.toml`](./netlify.toml) configures Netlify to use `ai-client` as its base directory, run `npm run build`, and publish `dist`. In Netlify, set `VITE_API_URL` to the Render Express service's public origin, for example `https://your-api.onrender.com` (no `/api` suffix and no trailing slash). Vite reads this value at build time. When it is empty, local requests remain relative and the existing Vite `/api` proxy continues to target `127.0.0.1:3001`.
+
+Create two Render web services from this repository, in the same region:
+
+| Service | Root directory | Build command | Start command |
+| --- | --- | --- | --- |
+| Express API | `ai-project -server` | `npm ci` | `npm start` |
+| Python NLP | `nlp-engine` | `python -m pip install -r requirements.txt && python -m spacy download en_core_web_md && python download_models.py` | `python service.py` |
+
+Render environment variables:
+
+- **Express:** `HOST=0.0.0.0`, `CORS_ORIGIN=https://your-site.netlify.app`, `NLP_ENGINE_URL=https://your-nlp.onrender.com/process`, `GEMINI_API_KEY` (secret; optional if you do not want Gemini fallback), and optionally `GEMINI_MODEL=gemini-3.5-flash-lite`. Render supplies `PORT`.
+- **Python NLP:** `NLP_HOST=0.0.0.0`. Render supplies `PORT`; leave `NLP_PORT` unset. Set `NLP_ENGINE_URL` to the Python service's `/process` URL shown in Render. The `/detect` URL is derived by Express.
+- **Netlify:** `VITE_API_URL=https://your-api.onrender.com`. The URL is public configuration, not a secret.
+
+`CORS_ORIGIN` accepts one or more comma-separated exact origins (no paths or wildcards), so a custom Netlify domain can be added explicitly. The Express API handles JSON preflight requests without enabling credentials. For local development, leave `CORS_ORIGIN` blank; same-origin Vite proxy requests continue to work. `HOST` and `NLP_HOST` default to loopback locally and only bind publicly when configured.
+
+Deployment limitations: the Python build downloads roughly 1.3 GB of model files and loads CPU transformer models at startup, so Render's free disk/RAM limits and cold starts may prevent the local NLP service from deploying or responding reliably. Render Free web services cannot receive private-network requests; if both services use the Free plan, `NLP_ENGINE_URL` must use the Python service's public URL. The Python endpoints do not have authentication, and CORS is not authentication; anyone can call a public Python URL directly. This setup adds no login or paid service, so do not expose sensitive text or rely on CORS to prevent direct API use. Render free services may also sleep and have cold starts.
 
 ## Tests
 

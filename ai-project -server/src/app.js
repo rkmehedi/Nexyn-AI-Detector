@@ -96,8 +96,35 @@ function parseRemoteDetection(content, originalText, sentences, model) {
   }
 }
 
+function parseCorsOrigins(value) {
+  return new Set((value ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+    .map((origin) => {
+      let parsed
+      try {
+        parsed = new URL(origin)
+      } catch (error) {
+        throw new Error('CORS_ORIGIN must contain valid HTTP(S) origins.', { cause: error })
+      }
+      if (
+        !['http:', 'https:'].includes(parsed.protocol)
+        || parsed.username
+        || parsed.password
+        || parsed.pathname !== '/'
+        || parsed.search
+        || parsed.hash
+      ) {
+        throw new Error('CORS_ORIGIN must contain HTTP(S) origins without paths or credentials.')
+      }
+      return parsed.origin
+    }))
+}
+
 export function createApp({
   nlpEngineUrl = process.env.NLP_ENGINE_URL ?? 'http://127.0.0.1:5002/process',
+  corsOrigin = process.env.CORS_ORIGIN,
   geminiApiKey = process.env.GEMINI_API_KEY,
   geminiModel = process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
   remoteFetch = fetch,
@@ -105,7 +132,29 @@ export function createApp({
   const app = express()
   const detectEngineUrl = new URL('/detect', nlpEngineUrl).toString()
   const remoteConfigured = Boolean(geminiApiKey && geminiModel)
+  const allowedOrigins = parseCorsOrigins(corsOrigin)
   app.disable('x-powered-by')
+  app.use((request, response, next) => {
+    const origin = request.get('Origin')
+    if (allowedOrigins.size && origin) {
+      if (!allowedOrigins.has(origin)) {
+        response.status(403).json({ error: 'Origin is not allowed.' })
+        return
+      }
+      response.setHeader('Access-Control-Allow-Origin', origin)
+      response.vary('Origin')
+    }
+    if (request.method === 'OPTIONS') {
+      if (allowedOrigins.size && origin && allowedOrigins.has(origin)) {
+        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+        response.setHeader('Access-Control-Max-Age', '600')
+      }
+      response.status(204).end()
+      return
+    }
+    next()
+  })
   app.use(express.json({ limit: '64kb' }))
 
   app.get('/api/health', async (_request, response) => {

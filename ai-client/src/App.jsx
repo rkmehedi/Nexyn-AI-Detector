@@ -13,6 +13,11 @@ import './App.css'
 
 const MAX_TEXT_LENGTH = 15000
 const WORD_PATTERN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '')
+
+function apiUrl(path) {
+  return `${API_BASE_URL}${path}`
+}
 
 async function readJson(response) {
   const body = await response.text()
@@ -184,7 +189,7 @@ function App() {
 
   useEffect(() => {
     let active = true
-    fetch('/api/health')
+    fetch(apiUrl('/api/health'))
       .then(async (response) => {
         const data = await readJson(response)
         if (!response.ok) throw new Error(data.error ?? 'AI services are not ready.')
@@ -217,7 +222,7 @@ function App() {
     setError('')
     setResult(null)
     try {
-      const response = await fetch('/api/humanize', {
+      const response = await fetch(apiUrl('/api/humanize'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, providerMode }),
@@ -246,7 +251,7 @@ function App() {
     setError('')
     setDetectorResult(null)
     try {
-      const response = await fetch('/api/detect', {
+      const response = await fetch(apiUrl('/api/detect'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, providerMode }),

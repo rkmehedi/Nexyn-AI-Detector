@@ -8,6 +8,11 @@ let nlpEngineUrl
 
 before(async () => {
   nlpServer = createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/health') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ status: 'ok', engine: 'test NLP' }))
+      return
+    }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -62,6 +67,50 @@ async function withApi(callback, options = {}) {
     })
   }
 }
+
+test('CORS allows only the configured Netlify origin and answers preflight requests', async () => {
+  await withApi(async (baseUrl) => {
+    const healthResponse = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://nexyn.netlify.app' },
+    })
+    assert.equal(healthResponse.status, 200)
+    assert.equal(healthResponse.headers.get('access-control-allow-origin'), 'https://nexyn.netlify.app')
+    assert.match(healthResponse.headers.get('vary'), /Origin/)
+
+    const preflightResponse = await fetch(`${baseUrl}/api/humanize`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://nexyn.netlify.app',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    })
+    assert.equal(preflightResponse.status, 204)
+    assert.equal(preflightResponse.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS')
+    assert.equal(preflightResponse.headers.get('access-control-allow-headers'), 'Content-Type')
+
+    const disallowedResponse = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://unexpected.example' },
+    })
+    assert.equal(disallowedResponse.status, 403)
+    assert.equal(disallowedResponse.headers.get('access-control-allow-origin'), null)
+  }, { corsOrigin: 'https://nexyn.netlify.app' })
+})
+
+test('unset CORS configuration preserves local Vite proxy requests', async () => {
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/humanize`, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'Local requests still reach the NLP service.' }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).provider, 'local')
+  })
+})
 
 test('valid text is forwarded to the local NLP engine', async () => {
   await withApi(async (baseUrl) => {
