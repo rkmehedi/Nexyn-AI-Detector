@@ -22,7 +22,7 @@ python download_models.py
 python service.py
 ```
 
-The first model download caches the paraphraser and detector locally (roughly 1.3 GB combined). After that, both models run offline. The Python service listens only on `127.0.0.1:5002`.
+The first model download caches the paraphraser and detector locally (roughly 1.3 GB combined). After that, both models run offline. The Python service binds to `0.0.0.0:5002` by default locally; on Render it uses Render's assigned `PORT`.
 
 ### 2. Express API
 
@@ -72,9 +72,9 @@ Render environment variables:
 - **Python NLP:** set `NLP_HOST=0.0.0.0`. Render supplies `PORT`; leave `NLP_PORT` unset. The full configuration is the default. For the Render Free option, also set `NLP_MODE=lightweight` and `SPACY_MODEL=en_core_web_sm`. Set `NLP_ENGINE_URL` to the Python service's `/process` URL shown in Render. The `/detect` URL is derived by Express.
 - **Netlify:** `VITE_API_URL=https://nexyn-ai-detector-server.onrender.com`. The URL is public configuration, not a secret.
 
-`CORS_ORIGIN` accepts one or more comma-separated exact origins (no paths or wildcards), so a custom Netlify domain can be added explicitly. The Express API handles JSON preflight requests without enabling credentials. For local development, leave `CORS_ORIGIN` blank; same-origin Vite proxy requests continue to work. `HOST` and `NLP_HOST` default to loopback locally and only bind publicly when configured.
+`CORS_ORIGIN` accepts one or more comma-separated exact origins (no paths or wildcards), so a custom Netlify domain can be added explicitly. The Express API handles JSON preflight requests without enabling credentials. For local development, leave `CORS_ORIGIN` blank; same-origin Vite proxy requests continue to work. `HOST` defaults to loopback for Express, while `NLP_HOST` defaults to `0.0.0.0` for the Python service.
 
-The Python HTTP listener starts before spaCy or transformer models are loaded. Requests are handled one at a time, and only the most recently used transformer model remains in the in-memory cache. The full requirements pin the official CPU-only PyTorch wheel; model files remain in the Hugging Face disk cache. Render's filesystem is ephemeral unless a persistent disk is configured; set `HF_HOME` to a mounted disk path if persistent model caching is available.
+The Python HTTP listener starts before spaCy or transformer models are loaded. `GET /` and `GET /health` return JSON health responses; `HEAD /` and `HEAD /health` return HTTP 200 without a body. Render's assigned `PORT` takes precedence over `NLP_PORT`; local runs retain port 5002 by default. Requests are handled one at a time, and only the most recently used transformer model remains in the in-memory cache. The full requirements pin the official CPU-only PyTorch wheel; model files remain in the Hugging Face disk cache. Render's filesystem is ephemeral unless a persistent disk is configured; set `HF_HOME` to a mounted disk path if persistent model caching is available.
 
 Deployment limitations: the full local models cannot fit in Render Free's 512 MiB RAM. The T5 paraphraser's cached weights are about 850 MiB by themselves; the RoBERTa detector's weights are about 476 MiB before Python, spaCy, PyTorch, and inference memory. The full configuration remains the default for local use and needs a larger Render instance. The optional Free-plan configuration does not load PyTorch or Transformers: it uses spaCy `en_core_web_sm` and keeps rule-based humanization, NLP preprocessing, and DSA analysis, but disables local T5 paraphrasing and local RoBERTa detection. The small spaCy model has no static word vectors, so semantic similarity is reported as unavailable. This lightweight profile has not been verified against Render's Linux 512 MiB limit; monitor its actual memory use before relying on it.
 

@@ -14,6 +14,25 @@ import service
 
 
 class ServiceStartupTests(unittest.TestCase):
+    def test_defaults_bind_all_interfaces_and_keep_the_local_port(self):
+        environment = os.environ.copy()
+        for key in ("NLP_HOST", "PORT", "NLP_PORT"):
+            environment.pop(key, None)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import service; assert service.HOST == '0.0.0.0'; "
+                "assert service.PORT == 5002",
+            ],
+            cwd=os.path.dirname(__file__),
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_import_does_not_load_spacy_or_transformers(self):
         code = (
             "import sys; import service; "
@@ -33,10 +52,10 @@ class ServiceStartupTests(unittest.TestCase):
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         environment = os.environ.copy()
-        environment["NLP_HOST"] = "127.0.0.1"
+        environment["NLP_HOST"] = "0.0.0.0"
         environment["NLP_MODE"] = "lightweight"
         environment["PORT"] = str(port)
-        environment.pop("NLP_PORT", None)
+        environment["NLP_PORT"] = "5002"
         process = subprocess.Popen(
             [sys.executable, "service.py"],
             cwd=os.path.dirname(__file__),
@@ -60,7 +79,7 @@ class ServiceStartupTests(unittest.TestCase):
                     break
                 except OSError:
                     time.sleep(0.1)
-            self.assertIsNotNone(response, "service did not open its HTTP port")
+            self.assertIsNotNone(response, "service did not open the assigned HTTP port")
             self.assertEqual(response.status, 200)
             self.assertEqual(payload["status"], "ok")
         finally:
@@ -79,7 +98,8 @@ class ServiceStartupTests(unittest.TestCase):
                 "Content-Type": "application/json",
             })
             response = connection.getresponse()
-            payload = json.loads(response.read())
+            response_body = response.read()
+            payload = json.loads(response_body) if response_body else None
             connection.close()
             return response.status, payload
         finally:
@@ -95,6 +115,19 @@ class ServiceStartupTests(unittest.TestCase):
         self.assertEqual(payload["engine"], "spaCy + NLTK")
         self.assertIn("model", payload)
         self.assertIsNone(service.NLP)
+
+    def test_root_and_head_are_health_routes(self):
+        status, payload = self._request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["status"], "ok")
+
+        status, payload = self._request("HEAD", "/")
+        self.assertEqual(status, 200)
+        self.assertIsNone(payload)
+
+        status, payload = self._request("HEAD", "/health")
+        self.assertEqual(status, 200)
+        self.assertIsNone(payload)
 
     def test_lightweight_detection_is_explicitly_unavailable(self):
         service.NLP = None

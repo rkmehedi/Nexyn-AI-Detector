@@ -370,12 +370,14 @@ function App() {
               >
                 <option value="auto">Auto · local first</option>
                 <option value="local">Local only</option>
-                <option value="remote" disabled={!remoteConfigured}>Gemini API only</option>
+                <option value="remote">
+                  Gemini API only{remoteConfigured ? '' : ' · not configured'}
+                </option>
               </select>
             </label>
           </div>
           <p className="provider-note">
-            Auto tries your local engine first, then Gemini if local processing is unavailable. Local only never sends text to Gemini.
+            Auto tries your local engine first, then Gemini if local processing is unavailable. Local only never sends text to Gemini. Gemini API only remains selectable; requests report an error if Gemini is not configured on the server.
           </p>
 
           <label className="sr-only" htmlFor="source-text">{activePage === 'humanize' ? 'Text to humanize' : 'Text to check for AI patterns'}</label>

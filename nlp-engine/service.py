@@ -8,8 +8,8 @@ from typing import Any
 from settings import MAX_TEXT_LENGTH, MODEL_NAME
 
 
-HOST = os.environ.get("NLP_HOST", "127.0.0.1")
-PORT = int(os.environ.get("NLP_PORT", os.environ.get("PORT", "5002")))
+HOST = os.environ.get("NLP_HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", os.environ.get("NLP_PORT", "5002")))
 NLP_MODE = os.environ.get("NLP_MODE", "full").strip().lower()
 NLP: Any | None = None
 _NLP_LOCK = Lock()
@@ -29,23 +29,38 @@ def _get_nlp() -> Any:
 class NlpRequestHandler(BaseHTTPRequestHandler):
     server_version = "MehediNlp/1.0"
 
-    def _send_json(self, status: int, payload: dict) -> None:
+    def _send_json(
+        self,
+        status: int,
+        payload: dict,
+        include_body: bool = True,
+    ) -> None:
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
         self.end_headers()
-        self.wfile.write(encoded)
+        if include_body:
+            self.wfile.write(encoded)
 
-    def do_GET(self) -> None:
-        if self.path != "/health":
-            self._send_json(404, {"error": "Route not found."})
-            return
+    def _send_health(self, include_body: bool) -> None:
         self._send_json(200, {
             "status": "ok",
             "engine": "spaCy + NLTK",
             "model": os.environ.get("SPACY_MODEL", MODEL_NAME),
-        })
+        }, include_body=include_body)
+
+    def do_GET(self) -> None:
+        if self.path not in {"/", "/health"}:
+            self._send_json(404, {"error": "Route not found."})
+            return
+        self._send_health(include_body=True)
+
+    def do_HEAD(self) -> None:
+        if self.path not in {"/", "/health"}:
+            self._send_json(404, {"error": "Route not found."}, include_body=False)
+            return
+        self._send_health(include_body=False)
 
     def do_POST(self) -> None:
         if self.path not in {"/process", "/detect"}:
