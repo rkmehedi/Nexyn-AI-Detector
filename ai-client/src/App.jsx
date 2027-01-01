@@ -18,9 +18,10 @@ import './App.css'
 const MAX_TEXT_LENGTH = 15000
 const WORD_PATTERN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '')
-  .trim()
-  .replace(/\/+$/, '')
+// const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '')
+//   .trim()
+//   .replace(/\/+$/, '')
+const API_BASE_URL = 'https://nexyn-ai-detector-server.onrender.com'
 const LOCAL_ENGINE_WAKE_TIMEOUT_MS = 120_000
 const LOCAL_HEALTH_REQUEST_TIMEOUT_MS = 10_000
 const LOCAL_HEALTH_RETRY_INTERVAL_MS = 2_500
