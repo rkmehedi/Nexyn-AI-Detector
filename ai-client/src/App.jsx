@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Copyright,
   RotateCcw,
   Sparkles,
   WandSparkles,
@@ -176,9 +177,53 @@ function Metric({ label, value, note }) {
   )
 }
 
-function DetectionScore({ analysis }) {
-  const score =
-    analysis.meanAiProbability === null
+function LiveClock() {
+  const [currentTime, setCurrentTime] = useState(() => new Date())
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setCurrentTime(new Date()), 1000)
+    return () => clearInterval(intervalId)
+  }, [])
+
+  return (
+    <time className="footer-time" dateTime={currentTime.toISOString()}>
+      {currentTime.toLocaleString(undefined, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      })}
+    </time>
+  )
+}
+
+function DetectionScore({ analysis, segments, isRemote }) {
+  const classifiedSegments = isRemote
+    ? segments.filter((segment) =>
+      segment.label === 'ai-like' || segment.label === 'human-like'
+    )
+    : []
+  const aiSentenceCount = segments.filter(
+    (segment) => segment.label === 'ai-like'
+  ).length
+  const humanSentenceCount = segments.filter(
+    (segment) => segment.label === 'human-like'
+  ).length
+  const uncertainSentenceCount = segments.filter(
+    (segment) => segment.label === 'uncertain'
+  ).length
+  const remoteSignalShare = classifiedSegments.length
+    ? Math.round(
+      aiSentenceCount / classifiedSegments.length
+      * 100
+    )
+    : null
+  const score = isRemote
+    ? remoteSignalShare
+    : analysis.meanAiProbability === null
       ? null
       : Math.round(analysis.meanAiProbability * 100)
 
@@ -191,62 +236,77 @@ function DetectionScore({ analysis }) {
           ? 'Mixed signals'
           : 'Not enough text'
 
-  const scoreTone =
-    score === null
-      ? 'unavailable'
-      : analysis.overallLabel === 'more-ai-like-signals'
-        ? 'ai-like'
-        : analysis.overallLabel === 'more-human-like-signals'
-          ? 'human-like'
-          : 'uncertain'
+  const signalNote = isRemote
+    ? classifiedSegments.length
+          ? `${classifiedSegments.length} classified sentence labels · share, not confidence${uncertainSentenceCount ? ` · ${uncertainSentenceCount} uncertain excluded` : ''}`
+          : 'No classifiable Gemini sentence labels were returned.'
+    : score === null
+          ? 'Add longer sentences to receive scores.'
+          : `${analysis.analyzedSentenceCount} sentences analyzed · model signals, not certainty`
 
   return (
     <section
       className="detection-score-card"
-      aria-label="AI text detection score"
+          aria-label="AI and human text detection signals"
     >
       <div className="detection-score-copy">
         <p className="project-kicker">OVERALL MODEL SIGNAL</p>
         <h3>{signalLabel}</h3>
-        <p>
-          {score === null
-            ? analysis.modelTrainingScope.startsWith('Unvalidated')
-              ? 'Remote estimate; no calibrated score is provided.'
-              : 'Add longer sentences to receive a score.'
-            : `${analysis.analyzedSentenceCount} sentences analyzed`}
-        </p>
+            <p>{signalNote}</p>
       </div>
 
-      <div
-        className={`score-gauge ${scoreTone}`}
-        role="img"
-        aria-label={
-          score === null
-            ? 'AI-like model score unavailable'
-            : `AI-like model score ${score}%`
-        }
-      >
-        <svg viewBox="0 0 220 130" aria-hidden="true">
-          <path
-            className="score-gauge-track"
-            d="M 20 110 A 90 90 0 0 1 200 110"
-            pathLength="100"
-          />
-          <path
-            className="score-gauge-fill"
-            d="M 20 110 A 90 90 0 0 1 200 110"
-            pathLength="100"
-            strokeDasharray="100"
-            strokeDashoffset={score === null ? 100 : 100 - score}
-          />
-        </svg>
-
-        <div className="score-gauge-value">
-          <strong>{score === null ? '—' : `${score}%`}</strong>
-          <span>AI-like signal</span>
-        </div>
+          <div className="signal-meter-group">
+            <SignalMeter
+              type="ai"
+              label="AI-like signal"
+              score={score}
+              detail={
+                score === null
+                  ? 'No AI-like score available'
+                  : isRemote
+                    ? `${aiSentenceCount} of ${classifiedSegments.length} classified`
+                    : `${aiSentenceCount} sentences flagged AI-like`
+              }
+            />
+            <SignalMeter
+              type="human"
+              label="Human-like signal"
+              score={score === null ? null : 100 - score}
+              detail={
+                score === null
+                  ? 'No human-like score available'
+                  : isRemote
+                    ? `${humanSentenceCount} of ${classifiedSegments.length} classified`
+                    : `${humanSentenceCount} sentences flagged human-like`
+              }
+            />
       </div>
     </section>
+  )
+}
+
+function SignalMeter({ type, label, score, detail }) {
+  return (
+    <article
+          className={`signal-meter ${type}${score === null ? ' unavailable' : ''}`}
+          role="meter"
+          aria-label={`${label}: ${score === null ? 'unavailable' : `${score}%`}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={score ?? undefined}
+    >
+          <div className="signal-meter-heading">
+            <span>{label}</span>
+            <strong>{score === null ? '—' : `${score}%`}</strong>
+          </div>
+          <div className="signal-meter-track" aria-hidden="true">
+            <div
+              className="signal-meter-fill"
+              style={{ width: `${score ?? 0}%` }}
+            />
+          </div>
+          <small>{detail}</small>
+    </article>
   )
 }
 
@@ -663,15 +723,19 @@ function App() {
         <a
           className="project-brand"
           href="/"
-          aria-label="MEHEDI's Text Humanization System home"
+          aria-label="Nexyn Text Humanization System home"
         >
           <span className="brand-icon">
             <Sparkles size={18} />
           </span>
           <span>
-            MEHEDI&apos;s <strong>Text Humanization System</strong>
+            Nexyn <strong>Text Humanization System</strong>
           </span>
         </a>
+
+        <span className="header-signature" aria-label="MEHEDI">
+          MEHEDI
+        </span>
 
         <div className="service-statuses">
           <div className={`service-status ${localStatusTone}`} role="status">
@@ -719,12 +783,20 @@ function App() {
           </p>
 
           <h1>
-            Make your writing <span>clearer.</span>
+            Make your writing <span>clearer</span> with  <span>NEXYN THS.</span>
           </h1>
 
           <p className="intro-copy">
             Analyze repeated patterns, try sentence-level local paraphrases,
             and review every edit.
+          </p>
+
+          <p className="gemini-reliability-note">
+            <AlertCircle size={15} aria-hidden="true" />
+            <span>
+              Gemini AI detection is a less reliable, uncalibrated estimate
+              than Local NLP.
+            </span>
           </p>
         </section>
 
@@ -1152,7 +1224,11 @@ function App() {
               </div>
             </div>
 
-            <DetectionScore analysis={detectorResult.analysis} />
+            <DetectionScore
+              analysis={detectorResult.analysis}
+              segments={detectorResult.segments}
+              isRemote={detectorResult.provider === 'remote'}
+            />
 
             <article className="detector-output">
               <div className="result-card-heading">
@@ -1227,9 +1303,13 @@ function App() {
       </main>
 
       <footer className="site-footer">
-        <span className="footer-copyright">© 2026 astermehedi</span>
-        <span className="footer-mark" role="img" aria-label="M logo">
-          M
+        <span className="footer-brand">
+          <Copyright size={13} aria-hidden="true" />
+          <span>Nexyn Text Humanization System</span>
+          <LiveClock />
+        </span>
+        <span className="footer-mark" role="img" aria-label="N logo">
+          N
         </span>
         <span className="footer-creator">
           Created by :{' '}
