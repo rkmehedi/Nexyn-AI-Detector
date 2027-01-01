@@ -8,8 +8,8 @@ from humanizer import MAX_TEXT_LENGTH, load_nlp, process_text
 from local_models import load_detector, load_paraphraser
 
 
-HOST = "127.0.0.1"
-PORT = int(os.environ.get("NLP_PORT", "5002"))
+HOST = os.environ.get("NLP_HOST", "127.0.0.1")
+PORT = int(os.environ.get("NLP_PORT", os.environ.get("PORT", "5002")))
 NLP = load_nlp()
 
 

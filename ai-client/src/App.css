@@ -46,7 +46,10 @@ a { color: inherit; text-decoration: none; }
 .card-heading, .input-footer, .submit-row, .results-heading, .result-card-heading, .analysis-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .card-heading h2, .analysis-heading h2 { margin: 0; color: #29364a; font-size: 15px; font-weight: 700; }
 .card-heading p, .analysis-heading p { margin: 5px 0 0; color: #8993a2; font-size: 11px; line-height: 1.5; }
-.local-only { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; color: #428769; font-size: 9px; font-weight: 700; letter-spacing: .06em; }
+.provider-control { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; color: #428769; font-size: 10px; font-weight: 650; }
+.provider-control select { max-width: 180px; min-height: 31px; padding: 0 8px; color: #48556a; background: #fff; border: 1px solid #dfe4ec; border-radius: 6px; font: inherit; }
+.provider-control select:focus-visible { outline: 2px solid #6b5ed1; outline-offset: 2px; }
+.provider-note { margin: 12px 0 0; color: #818b9b; font-size: 10px; line-height: 1.5; }
 .source-textarea { display: block; width: 100%; min-height: 210px; margin-top: 17px; padding: 14px; resize: vertical; color: #344156; background: #fcfdff; border: 1px solid #e1e6ef; border-radius: 8px; outline: none; font-size: 13px; line-height: 1.75; }
 .source-textarea::placeholder { color: #a7afbb; }
 .source-textarea:focus { border-color: #9d95e0; box-shadow: 0 0 0 3px #6756d511; }

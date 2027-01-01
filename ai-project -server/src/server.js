@@ -1,6 +1,6 @@
 import { createApp } from './app.js'
 
-const host = '127.0.0.1'
+const host = process.env.HOST ?? '127.0.0.1'
 const port = Number(process.env.PORT ?? 3001)
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {

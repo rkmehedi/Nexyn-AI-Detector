@@ -72,8 +72,153 @@ test('valid text is forwarded to the local NLP engine', async () => {
     })
     const result = await response.json()
     assert.equal(response.status, 200)
+    assert.equal(result.provider, 'local')
     assert.equal(result.transformedText, 'to write clearly.')
     assert.equal(result.analysis.wordCount, 5)
+  })
+})
+
+test('automatic mode falls back to Gemini when local processing is unavailable', async () => {
+  let apiRequest
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/humanize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'A clear sentence to rewrite.', providerMode: 'auto' }),
+    })
+    const result = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(result.provider, 'remote')
+    assert.equal(result.transformedText, 'A clearer sentence to rewrite.')
+    assert.equal(result.analysis, null)
+    assert.equal(apiRequest.headers.get('x-goog-api-key'), 'gemini-test-key')
+    assert.equal(apiRequest.payload.generationConfig.temperature, 0.2)
+    const healthResponse = await fetch(`${baseUrl}/api/health`)
+    const health = await healthResponse.json()
+    assert.equal(health.providers.remote.configured, true)
+    assert.equal(health.providers.remote.provider, 'gemini')
+    assert.equal(JSON.stringify(health).includes('gemini-test-key'), false)
+  }, {
+    nlpEngineUrl: 'http://127.0.0.1:1/process',
+    geminiApiKey: 'gemini-test-key',
+    geminiModel: 'gemini-test-model',
+    remoteFetch: async (url, options) => {
+      apiRequest = { url, headers: new Headers(options.headers), payload: JSON.parse(options.body) }
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: 'A clearer sentence to rewrite.' }] } }],
+      })
+    },
+  })
+})
+
+test('Gemini API only bypasses an available local engine', async () => {
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/humanize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Use the selected remote provider.', providerMode: 'remote' }),
+    })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).provider, 'remote')
+  }, {
+    geminiApiKey: 'gemini-test-key',
+    geminiModel: 'gemini-test-model',
+    remoteFetch: async () => Response.json({
+      candidates: [{ content: { parts: [{ text: 'Use the chosen Gemini provider.' }] } }],
+    }),
+  })
+})
+
+test('Gemini API mode uses native generateContent authentication and response format', async () => {
+  let apiRequest
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/detect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: 'A thoughtful writer explains ideas with clarity and purpose.',
+        providerMode: 'remote',
+      }),
+    })
+    const result = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(result.provider, 'remote')
+    assert.equal(result.remoteProvider, 'gemini')
+    assert.equal(result.analysis.meanAiProbability, null)
+    assert.equal(apiRequest.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent')
+    assert.equal(apiRequest.headers.get('x-goog-api-key'), 'gemini-secret')
+    assert.equal(apiRequest.headers.has('authorization'), false)
+    assert.equal(apiRequest.payload.generationConfig.responseMimeType, 'application/json')
+  }, {
+    nlpEngineUrl: 'http://127.0.0.1:1/process',
+    geminiApiKey: 'gemini-secret',
+    geminiModel: 'gemini-test',
+    remoteFetch: async (url, options) => {
+      apiRequest = {
+        url: String(url),
+        headers: new Headers(options.headers),
+        payload: JSON.parse(options.body),
+      }
+      return Response.json({
+        candidates: [{
+          content: { parts: [{ text: '{"labels":[{"index":0,"label":"uncertain"}]}' }] },
+        }],
+      })
+    },
+  })
+})
+
+test('Local only does not fall back to the configured Gemini API', async () => {
+  let remoteCalls = 0
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/humanize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Keep this request on the local engine.', providerMode: 'local' }),
+    })
+    assert.equal(response.status, 503)
+    assert.equal(remoteCalls, 0)
+  }, {
+    nlpEngineUrl: 'http://127.0.0.1:1/process',
+    geminiApiKey: 'gemini-test-key',
+    geminiModel: 'gemini-test-model',
+    remoteFetch: async () => {
+      remoteCalls += 1
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: 'Should not run.' }] } }],
+      })
+    },
+  })
+})
+
+test('remote detection is marked as an uncalibrated estimate without probability scores', async () => {
+  const originalText = 'A thoughtful writer explains ideas with clarity and purpose.\nAnother sentence is also fairly long.'
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/detect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: originalText, providerMode: 'remote' }),
+    })
+    const result = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(result.provider, 'remote')
+    assert.equal(result.originalText, originalText)
+    assert.equal(result.segments[0].label, 'ai-like')
+    assert.equal(result.segments[0].aiProbability, null)
+    assert.match(result.analysis.modelTrainingScope, /Unvalidated/)
+  }, {
+    nlpEngineUrl: 'http://127.0.0.1:1/process',
+    geminiApiKey: 'gemini-test-key',
+    geminiModel: 'gemini-test-model',
+    remoteFetch: async () => Response.json({
+      candidates: [{
+        content: {
+          parts: [{
+            text: '{"labels":[{"index":0,"label":"ai-like"},{"index":1,"label":"uncertain"}]}',
+          }],
+        },
+      }],
+    }),
   })
 })
 

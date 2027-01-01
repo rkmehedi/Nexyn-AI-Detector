@@ -33,15 +33,17 @@ function isHumanizeResponse(value) {
     typeof value?.originalText === 'string'
     && typeof value?.transformedText === 'string'
     && Array.isArray(value?.changes)
-    && analysis
-    && Number.isInteger(analysis.wordCount)
-    && Number.isInteger(analysis.sentenceCount)
-    && Number.isInteger(analysis.editDistance)
-    && Array.isArray(analysis.repeatedWords)
-    && Array.isArray(analysis.repeatedPhrases)
-    && Array.isArray(analysis.partOfSpeech)
-    && Array.isArray(analysis.sentenceRelationships)
-    && Array.isArray(analysis.potentialImprovements)
+    && (value.provider === 'remote'
+      ? analysis === null
+      : analysis
+        && Number.isInteger(analysis.wordCount)
+        && Number.isInteger(analysis.sentenceCount)
+        && Number.isInteger(analysis.editDistance)
+        && Array.isArray(analysis.repeatedWords)
+        && Array.isArray(analysis.repeatedPhrases)
+        && Array.isArray(analysis.partOfSpeech)
+        && Array.isArray(analysis.sentenceRelationships)
+        && Array.isArray(analysis.potentialImprovements))
   )
 }
 
@@ -76,7 +78,9 @@ function renderDetectionHighlights(originalText, segments) {
     parts.push(
       <span className={`detector-mark ${segment.label}`} key={`${segment.start}-${index}`} title={
         segment.aiProbability === null
-          ? 'Too short for this model to assess'
+          ? segment.label === 'uncertain'
+            ? 'Too short or uncertain; no calibrated score provided'
+            : 'Remote model estimate; no calibrated score provided'
           : `Model AI-like score: ${(segment.aiProbability * 100).toFixed(0)}% · not a certainty`
       }>
         {originalText.slice(segment.start, segment.end)}
@@ -123,7 +127,9 @@ function DetectionScore({ analysis }) {
         <p className="project-kicker">OVERALL MODEL SIGNAL</p>
         <h3>{signalLabel}</h3>
         <p>{score === null
-          ? 'Add longer sentences to receive a score.'
+          ? analysis.modelTrainingScope.startsWith('Unvalidated')
+            ? 'Remote estimate; no calibrated score is provided.'
+            : 'Add longer sentences to receive a score.'
           : `${analysis.analyzedSentenceCount} sentences analyzed`}</p>
       </div>
       <div className={`score-gauge ${scoreTone}`} role="img" aria-label={
@@ -172,6 +178,8 @@ function App() {
   const [copyError, setCopyError] = useState('')
   const [backendStatus, setBackendStatus] = useState('checking')
   const [backendMessage, setBackendMessage] = useState('')
+  const [remoteConfigured, setRemoteConfigured] = useState(false)
+  const [providerMode, setProviderMode] = useState('auto')
   const [healthCheckCount, setHealthCheckCount] = useState(0)
 
   useEffect(() => {
@@ -179,10 +187,17 @@ function App() {
     fetch('/api/health')
       .then(async (response) => {
         const data = await readJson(response)
-        if (!response.ok) throw new Error(data.error ?? 'Local services are not ready.')
+        if (!response.ok) throw new Error(data.error ?? 'AI services are not ready.')
+        const localAvailable = data.providers?.local?.available === true
+        const hasRemote = data.providers?.remote?.configured === true
         if (active) {
-          setBackendStatus('online')
-          setBackendMessage(`${data.engine?.engine ?? 'Local NLP'} · ${data.engine?.model ?? 'ready'}`)
+          setRemoteConfigured(hasRemote)
+          setBackendStatus(localAvailable || hasRemote ? 'online' : 'offline')
+          setBackendMessage(localAvailable
+            ? `${data.engine?.engine ?? 'Local NLP'} · ${data.engine?.model ?? 'ready'}`
+            : hasRemote
+              ? `Gemini API ready · ${data.providers.remote.model}`
+              : 'Local NLP unavailable · Gemini API not configured')
         }
       })
       .catch((healthError) => {
@@ -205,7 +220,7 @@ function App() {
       const response = await fetch('/api/humanize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, providerMode }),
       })
       const data = await readJson(response)
       if (!response.ok) throw new Error(data.error ?? 'The text could not be processed.')
@@ -213,7 +228,9 @@ function App() {
       setResult(data)
       setDetectorResult(null)
       setBackendStatus('online')
-      setBackendMessage('Express API · T5 paraphraser · spaCy · NLTK')
+      setBackendMessage(data.provider === 'remote'
+        ? 'Gemini rewrite · local analysis unavailable'
+        : 'Local T5 paraphraser · spaCy · NLTK')
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'The local NLP request failed.')
       setBackendStatus('offline')
@@ -232,14 +249,16 @@ function App() {
       const response = await fetch('/api/detect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, providerMode }),
       })
       const data = await readJson(response)
       if (!response.ok) throw new Error(data.error ?? 'The text could not be analyzed.')
       if (!isDetectionResponse(data)) throw new Error('The local detector returned an incomplete response.')
       setDetectorResult(data)
       setBackendStatus('online')
-      setBackendMessage('Express API · local RoBERTa detector')
+      setBackendMessage(data.provider === 'remote'
+        ? 'Gemini estimate · not a calibrated detector'
+        : 'Local RoBERTa detector')
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'The local detection request failed.')
       setBackendStatus('offline')
@@ -288,8 +307,8 @@ function App() {
         <div className={`service-status ${backendStatus}`} role="status">
           <span className="status-dot" />
           <div>
-            <strong>{backendStatus === 'checking' ? 'Checking local services' : backendStatus === 'online' ? 'Local services ready' : 'Local services offline'}</strong>
-            <small>{backendMessage || 'Checking Express and Python NLP engine'}</small>
+            <strong>{backendStatus === 'checking' ? 'Checking AI services' : backendStatus === 'online' ? 'AI services ready' : 'AI services unavailable'}</strong>
+            <small>{backendMessage || 'Checking local NLP and remote API availability'}</small>
           </div>
           {backendStatus === 'offline' && (
             <button type="button" className="retry-button" onClick={() => { setBackendStatus('checking'); setHealthCheckCount((count) => count + 1) }} aria-label="Retry connection">
@@ -335,8 +354,24 @@ function App() {
                 ? 'A local paraphrase model suggests sentence-level alternatives for review.'
                 : 'The local detector classifies each long-enough sentence and marks its model estimate.'}</p>
             </div>
-            <span className="local-only"><Activity size={14} /> LOCAL PROCESSING</span>
+            <label className="provider-control">
+              <Activity size={14} />
+              <span>Processing</span>
+              <select
+                aria-label="Processing mode"
+                value={providerMode}
+                disabled={isLoading}
+                onChange={(event) => setProviderMode(event.target.value)}
+              >
+                <option value="auto">Auto · local first</option>
+                <option value="local">Local only</option>
+                <option value="remote" disabled={!remoteConfigured}>Gemini API only</option>
+              </select>
+            </label>
           </div>
+          <p className="provider-note">
+            Auto tries your local engine first, then Gemini if local processing is unavailable. Local only never sends text to Gemini.
+          </p>
 
           <label className="sr-only" htmlFor="source-text">{activePage === 'humanize' ? 'Text to humanize' : 'Text to check for AI patterns'}</label>
           <textarea
@@ -373,20 +408,26 @@ function App() {
         {isLoading && (
           <div className="processing-note" role="status">
             <span className="spinner" aria-hidden="true" /> {activePage === 'humanize'
-              ? 'The local paraphrase model is reviewing sentences and selecting meaning-similar alternatives…'
-              : 'The local classifier is analyzing sentence patterns…'}
+              ? 'The selected provider is rewriting your text…'
+              : 'The selected provider is assessing sentence patterns…'}
           </div>
         )}
 
-        {activePage === 'humanize' && result && analysis && (
+        {activePage === 'humanize' && result && (
           <section className="results-section" aria-live="polite">
             <div className="results-heading">
               <div>
                 <p className="project-kicker">PROCESSING COMPLETE</p>
                 <h2>Original and transformed text</h2>
               </div>
-              <span className="result-count"><Check size={15} /> {analysis.transformationCount} changes applied</span>
+              <span className="result-count"><Check size={15} /> {analysis ? `${analysis.transformationCount} changes applied` : 'Remote rewrite'}</span>
             </div>
+
+            {!analysis && (
+              <p className="method-note">
+                The remote API rewrote this text because local processing was unavailable or Remote API was selected. Local NLP analysis and transformation details are not available for this result.
+              </p>
+            )}
 
             <div className="comparison-grid">
               <article className="text-result transformed-result">
@@ -412,11 +453,11 @@ function App() {
             </div>
             {copyError && <p className="error-message copy-error" role="alert"><AlertCircle size={16} /> {copyError}</p>}
 
-            {analysis.transformationCount === 0 && (
+            {analysis && analysis.transformationCount === 0 && (
               <p className="no-change-note">The local paraphrase model did not produce an alternative that passed its similarity and key-detail checks. The original wording is shown unchanged; review it manually or try a longer passage.</p>
             )}
 
-            <section className="analysis-section">
+            {analysis && <section className="analysis-section">
               <div className="analysis-heading">
                 <div><h2>Text analysis</h2><p>Results from spaCy, NLTK, and the custom DSA pipeline.</p></div>
               </div>
@@ -488,7 +529,7 @@ function App() {
               <p className="method-note">
                 Similarity is cosine similarity between averaged spaCy word vectors, not a guarantee of preserved meaning. Review every edit for context, grammar, facts, and citations. No AI-detector scores are generated.
               </p>
-            </section>
+            </section>}
           </section>
         )}
 
@@ -496,7 +537,7 @@ function App() {
           <section className="results-section detection-results" aria-live="polite">
             <div className="results-heading">
               <div>
-                <p className="project-kicker">LOCAL MODEL ANALYSIS</p>
+                <p className="project-kicker">{detectorResult.provider === 'remote' ? 'REMOTE MODEL ESTIMATE' : 'LOCAL MODEL ANALYSIS'}</p>
                 <h2>AI text pattern results</h2>
               </div>
             </div>
@@ -520,6 +561,9 @@ function App() {
                 <span><i className="human-like" /> Human-like model signal</span>
                 <span><i className="uncertain" /> Uncertain / short sentence</span>
               </div>
+              {detectorResult.provider === 'remote' && (
+                <p className="method-note">{detectorResult.analysis.modelTrainingScope} No calibrated probability score is available for this result.</p>
+              )}
             </article>
 
             <section className="analysis-section">
