@@ -4,14 +4,19 @@ import { validateTextPayload } from './validation.js'
 const REMOTE_TIMEOUT_MS = 60000
 const MIN_DETECTION_WORDS = 6
 
-function readJsonResponse(response, source = 'Upstream service') {
-  return response.text().then((text) => {
-    try {
-      return JSON.parse(text)
-    } catch (error) {
-      throw new Error(`${source} returned invalid JSON.`, { cause: error })
-    }
-  })
+async function readJsonResponse(response, source = 'Upstream service') {
+  const text = await response.text()
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    const contentType = response.headers.get('content-type') ?? 'unknown content type'
+    const parseError = new Error(
+      `${source} returned invalid JSON (HTTP ${response.status}; content type ${contentType}).`,
+      { cause: error },
+    )
+    parseError.status = response.ok ? 502 : response.status
+    throw parseError
+  }
 }
 
 function wordCount(text) {
@@ -199,7 +204,7 @@ export function createApp({
       body: JSON.stringify({ text }),
       signal: AbortSignal.timeout(180000),
     })
-    const result = await readJsonResponse(engineResponse)
+    const result = await readJsonResponse(engineResponse, 'NLP engine')
     if (!engineResponse.ok) {
       const error = new Error(result.error ?? 'The local NLP engine rejected the request.')
       error.status = engineResponse.status
@@ -242,7 +247,12 @@ export function createApp({
     })
     const result = await readJsonResponse(apiResponse, 'Gemini API')
     if (!apiResponse.ok) {
-      const error = new Error(`Gemini API request failed with status ${apiResponse.status}.`)
+      const providerMessage = typeof result?.error?.message === 'string'
+        ? ` ${result.error.message}`
+        : ''
+      const error = new Error(
+        `Gemini API request for model "${geminiModel}" failed with HTTP ${apiResponse.status}.${providerMessage}`,
+      )
       error.status = 502
       throw error
     }

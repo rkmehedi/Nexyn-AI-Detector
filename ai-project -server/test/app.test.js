@@ -232,6 +232,68 @@ test('Gemini API mode uses native generateContent authentication and response fo
   })
 })
 
+test('Gemini HTTP errors include the selected model and provider message', async () => {
+  await withApi(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/humanize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: 'Report a provider model configuration error clearly.',
+        providerMode: 'remote',
+      }),
+    })
+    const result = await response.json()
+    assert.equal(response.status, 502)
+    assert.match(result.error, /gemini-3\.5-flash-litecd/)
+    assert.match(result.error, /HTTP 404/)
+    assert.match(result.error, /model was not found/)
+  }, {
+    geminiApiKey: 'gemini-test-key',
+    geminiModel: 'gemini-3.5-flash-litecd',
+    remoteFetch: async () => Response.json({
+      error: { message: 'The requested model was not found.' },
+    }, { status: 404 }),
+  })
+})
+
+test('non-JSON NLP gateway responses preserve their HTTP and content-type details', async () => {
+  const upstream = createServer((_request, response) => {
+    response.writeHead(502, { 'Content-Type': 'text/html' })
+    response.end('<html>Render gateway unavailable</html>')
+  })
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}/process`
+  const apiServer = createApp({ nlpEngineUrl: upstreamUrl }).listen(0, '127.0.0.1')
+  await new Promise((resolve) => apiServer.once('listening', resolve))
+
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/humanize`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: 'Report an upstream server restart with useful details.',
+          providerMode: 'local',
+        }),
+      },
+    )
+    assert.equal(response.status, 502)
+    assert.deepEqual(await response.json(), {
+      error: 'NLP engine returned invalid JSON (HTTP 502; content type text/html).',
+    })
+  } finally {
+    await Promise.all([
+      new Promise((resolve, reject) => {
+        apiServer.close((error) => error ? reject(error) : resolve())
+      }),
+      new Promise((resolve, reject) => {
+        upstream.close((error) => error ? reject(error) : resolve())
+      }),
+    ])
+  }
+})
+
 test('Local only does not fall back to the configured Gemini API', async () => {
   let remoteCalls = 0
   await withApi(async (baseUrl) => {

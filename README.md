@@ -1,6 +1,6 @@
 # MEHEDI's Text Humanization System
 
-A local university project that combines React/Vite, an Express API, a Python NLP engine, and custom DSA implementations. Local processing requires no database, account, paid API, or subscription. An optional OpenAI-compatible remote API can be configured as a fallback.
+A local university project that combines React/Vite, an Express API, a Python NLP engine, and custom DSA implementations. Local processing requires no database, account, paid API, or subscription. Gemini can be configured as a separate remote provider.
 
 ## Requirements
 
@@ -44,11 +44,11 @@ npm run dev
 
 Open the Vite URL shown in the terminal (normally `http://localhost:5173`). Vite proxies `/api` requests to Express. Start the Python and Express services before processing text.
 
-## Optional remote API fallback
+## Gemini API
 
-The provider selector defaults to **Auto · local first**: requests use the local Python engine, then try Gemini if local processing fails. **Local only** and **Gemini API only** can be forced in the UI.
+The frontend has separate **Local NLP** and **Gemini API** modes. Local NLP is selected by default and sends requests only to the Python engine; it does not automatically fall back to Gemini. If local processing is unavailable, select Gemini manually. The API also supports `providerMode: "auto"` for direct callers that explicitly request local-first fallback.
 
-Gemini is the only remote API configured by this project. Set `GEMINI_API_KEY` in the Express service's environment; `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. For local use, run `Copy-Item .env.example .env` from the API folder, then put the key in `.env`; the `dev` and `start` scripts load that file. For Render, add the variables from [`ai-project -server/.env.example`](./ai-project%20-server/.env.example) in the service's Environment settings. Never put a real key in `.env.example`, source code, or chat. Gemini has a limited free tier for some models; availability, quotas, and data terms depend on the selected model and account.
+Gemini is the only remote API configured by this project. Set `GEMINI_API_KEY` in the Express service's environment; `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. Use that model ID exactly (without extra suffixes). For local use, run `Copy-Item .env.example .env` from the API folder, then put the key in `.env`; the `dev` and `start` scripts load that file. For Render, add the variables from [`ai-project -server/.env.example`](./ai-project%20-server/.env.example) in the service's Environment settings. Never put a real key in `.env.example`, source code, or chat. Gemini has a limited free tier for some models; availability, quotas, and data terms depend on the selected model and account.
 
 OpenAI and the old generic `AI_API_*` endpoint are not used. OpenAI API usage is billed separately from ChatGPT. Text sent to Gemini is processed under Google's terms; local-only mode keeps processing on your own services.
 

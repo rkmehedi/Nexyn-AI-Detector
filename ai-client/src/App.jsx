@@ -14,24 +14,12 @@ import './App.css'
 // const MAX_TEXT_LENGTH = 15000
 // const WORD_PATTERN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu
 
-// const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '')
-//   .trim()
-//   .replace(/\/+$/, '')
-
-// function apiUrl(path) {
-//   if (!API_BASE_URL) {
-//     throw new Error(
-//       'Backend URL is not configured. Set VITE_API_URL in Netlify environment variables and redeploy.'
-//     )
-//   }
-
-//   return `${API_BASE_URL}${path}`
-// }
-
 const MAX_TEXT_LENGTH = 15000
 const WORD_PATTERN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu
 
-const API_BASE_URL = 'https://nexyn-ai-detector-server.onrender.com'
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '')
 const LOCAL_ENGINE_WAKE_TIMEOUT_MS = 120_000
 const LOCAL_HEALTH_REQUEST_TIMEOUT_MS = 10_000
 const LOCAL_HEALTH_RETRY_INTERVAL_MS = 2_500
@@ -39,7 +27,6 @@ const LOCAL_HEALTH_RETRY_INTERVAL_MS = 2_500
 function apiUrl(path) {
   return `${API_BASE_URL}${path}`
 }
-
 
 async function apiRequest(path, options = {}) {
   let response
@@ -132,6 +119,17 @@ function isDetectionResponse(value) {
     Number.isInteger(value.analysis.analyzedSentenceCount) &&
     Number.isInteger(value.analysis.skippedShortSentenceCount) &&
     Number.isInteger(value.analysis.sentenceCount)
+  )
+}
+
+function isLocalEngineUnavailable(error) {
+  return error instanceof Error && (
+    error.status === 502
+    || (
+      error.status === 503
+      && !/disabled in NLP_MODE=lightweight/iu.test(error.message)
+    )
+    || error.message.startsWith('Cannot connect to the backend server.')
   )
 }
 
@@ -500,16 +498,18 @@ function App() {
         : 'The text could not be processed.'
       setError(message)
 
-      if (
-        providerMode === 'local'
-        && (!requestError.status || requestError.status >= 500)
-      ) {
+      if (providerMode === 'local' && isLocalEngineUnavailable(requestError)) {
         localEngineReadyRef.current = false
-        setLocalEngineStatus('failed')
-        setBackendStatus('offline')
-        setBackendMessage('Failed to connect. Please try again.')
+        setLocalEngineStatus('waking')
+        setBackendStatus('checking')
+        setBackendMessage('Local NLP Engine restarted. Reconnecting...')
+        void ensureLocalEngineReady(true)
       } else if (providerMode === 'remote' && requestError.status === 503) {
         setRemoteStatus('not-configured')
+        setBackendStatus('offline')
+        setBackendMessage(message)
+      } else if (providerMode === 'remote' && requestError.status >= 500) {
+        setRemoteStatus('offline')
         setBackendStatus('offline')
         setBackendMessage(message)
       } else {
@@ -570,16 +570,18 @@ function App() {
         : 'The text could not be analyzed.'
       setError(message)
 
-      if (
-        providerMode === 'local'
-        && (!requestError.status || requestError.status >= 500)
-      ) {
+      if (providerMode === 'local' && isLocalEngineUnavailable(requestError)) {
         localEngineReadyRef.current = false
-        setLocalEngineStatus('failed')
-        setBackendStatus('offline')
-        setBackendMessage('Failed to connect. Please try again.')
+        setLocalEngineStatus('waking')
+        setBackendStatus('checking')
+        setBackendMessage('Local NLP Engine restarted. Reconnecting...')
+        void ensureLocalEngineReady(true)
       } else if (providerMode === 'remote' && requestError.status === 503) {
         setRemoteStatus('not-configured')
+        setBackendStatus('offline')
+        setBackendMessage(message)
+      } else if (providerMode === 'remote' && requestError.status >= 500) {
+        setRemoteStatus('offline')
         setBackendStatus('offline')
         setBackendMessage(message)
       } else {
@@ -648,7 +650,9 @@ function App() {
     : remoteStatus === 'not-configured'
       ? 'Not configured on the server'
       : remoteStatus === 'offline'
-        ? 'Could not check Gemini API status'
+        ? providerMode === 'remote' && backendMessage
+          ? backendMessage
+          : 'Could not check Gemini API status'
         : providerMode === 'remote'
           ? backendMessage || 'Checking Gemini API configuration...'
           : 'Checking Gemini API configuration...'
